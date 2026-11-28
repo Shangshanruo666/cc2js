@@ -1,0 +1,82 @@
+name: build-claude-exe-and-nodejs
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Claude Code 版本号'
+        required: true
+        type: string
+        default: '2.1.332'
+      platform:
+        description: '目标平台'
+        required: true
+        type: choice
+        options:
+          - win32-x64
+          - win32-arm64
+        default: win32-x64
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ inputs.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # ========== 1. 单独下载 exe ==========
+      - name: Download claude.exe
+        run: |
+          mkdir -p dist
+          URL="https://downloads.claude.ai/claude-code-releases/${VERSION}/${PLATFORM}/claude.exe"
+          echo "Downloading: $URL"
+          curl -fL --retry 3 --retry-delay 5 -o dist/claude.exe "$URL"
+          ls -lh dist/claude.exe
+
+      - name: Verify PE header
+        run: |
+          xxd dist/claude.exe | head -n 1 | grep -qi "4d5a" \
+            && echo "PE header OK" \
+            || (echo "Not a valid PE file" && exit 1)
+
+      - name: Upload raw exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-exe-${{ inputs.version }}-${{ inputs.platform }}
+          path: dist/claude.exe
+          retention-days: 7
+
+      # ========== 2. 转 Node.js 版 ==========
+      - name: Install cc2js
+        run: npm i -g cc2js
+
+      - name: Convert to Node.js cli.js
+        run: |
+          mkdir -p output
+          cc2js "$VERSION" -o ./output --platform "$PLATFORM"
+
+      - name: Verify cli.js
+        run: |
+          ls -lah output/
+          test -f output/cli.js
+          node output/cli.js --version || echo "版本自检未通过，但文件已生成"
+
+      - name: Package nodejs version as zip
+        run: |
+          ZIP_NAME="claude-${VERSION}-${PLATFORM}-nodejs.zip"
+          zip -r "$ZIP_NAME" output/
+          echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
+
+      - name: Upload nodejs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-nodejs-${{ inputs.version }}-${{ inputs.platform }}
+          path: ${{ env.ZIP_NAME }}
+          retention-days: 7
