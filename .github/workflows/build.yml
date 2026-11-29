@@ -93,6 +93,6 @@ jobs:
       - name: Upload nodejs artifact
         uses: actions/upload-artifact@v4
         with:
-          name: claude-${{ steps.resolve.outputs.resolved }}-${{ inputs.platform }}-nodejs
+          name: claude-nodejs-${{ steps.resolve.outputs.resolved }}-${{ inputs.platform }}
           path: output/
           retention-days: 7
